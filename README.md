@@ -21,6 +21,26 @@ An ESP32-based, low-cost spatial sensing prototype for remote observation around
 | STRiDE evidence mapping | [Rubric checklist](docs/STRIDE.md) |
 | Historical working files and experiments | [archive/](archive/) |
 
+## Prototype photographs
+
+Original bench demonstration photographs reproduced from the final project report (Figures 3.2, 3.3, 4.1 and 4.2).
+
+| Assembled prototype and dashboard | Hardware interconnections |
+| --- | --- |
+| ![Assembled prototype and live dashboard](media/photos/assembled-prototype.jpg) | ![Overhead wiring view](media/photos/hardware-wiring.jpg) |
+
+| Scan position 1 | Scan position 2 |
+| --- | --- |
+| ![Prototype at first scan position](media/photos/scan-position-1.jpg) | ![Prototype at second scan position](media/photos/scan-position-2.jpg) |
+
+## Circuit and system diagrams
+
+![ECHO VISION system architecture](docs/diagrams/system-architecture.png)
+
+![Signal-level wiring circuit](docs/diagrams/circuit-diagram.png)
+
+The diagrams document the intended design; photos show the team’s assembled bench prototype, not calibrated performance measurements.
+
 ## Live architecture
 
 ```mermaid
