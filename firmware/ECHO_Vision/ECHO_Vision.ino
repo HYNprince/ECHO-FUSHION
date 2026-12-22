@@ -1,0 +1,35 @@
+#include <WiFi.h>
+#include <WebServer.h>
+
+const int pins[] = {16,17,18,19};
+const int trig=25, echo=26;
+const int seq[8][4]={{1,0,0,0},{1,1,0,0},{0,1,0,0},{0,1,1,0},{0,0,1,0},{0,0,1,1},{0,0,0,1},{1,0,0,1}};
+const int STEPS=4096, BINS=128;
+int phase=0, position=0, direction=1;
+int ranges[BINS]={0};
+bool running=false;
+unsigned long lastStep=0,lastSample=0;
+int distanceCm=0;
+WebServer server(80);
+
+const char PAGE[] PROGMEM=R"HTML(<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECHO Vision</title><style>
+*{box-sizing:border-box}body{margin:0;background:#08121e;color:#e2edf8;font:15px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{font-size:26px;letter-spacing:2px;margin:0}small,p{color:#91a9be}button{background:#19354a;color:#e2edf8;border:1px solid #315c72;border-radius:8px;padding:12px 16px;font-weight:650;cursor:pointer}button:first-child{background:#67e8f9;color:#08202a}button:hover{filter:brightness(1.15)}.panel{background:#0d1d2b;border:1px solid #223b4d;border-radius:14px;padding:14px;margin-top:15px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.metric{padding:12px;background:#132637;border-radius:8px}strong{font-size:24px;display:block;color:#67e8f9}canvas{width:100%;height:clamp(300px,55vh,520px);display:block;touch-action:none}input{width:min(220px,70%)}.controls{display:flex;flex-wrap:wrap;gap:8px}#status{color:#67e8f9;font-size:12px}.note{font-size:12px;line-height:1.5}@media(max-width:500px){main{padding:12px}strong{font-size:19px}h1{font-size:20px}}
+</style></head><body><main><header><div><h1>ECHO / VISION</h1><small>Live ultrasonic spatial scan</small></div><span id="status">CONNECTING</span></header><section class="panel metrics"><div class="metric"><small>Distance</small><strong id="dist">--</strong></div><div class="metric"><small>Angle (est.)</small><strong id="angle">--</strong></div><div class="metric"><small>Scan points</small><strong id="count">0</strong></div></section><section class="panel"><div class="controls"><button onclick="cmd('start')">Start rotation</button><button onclick="cmd('stop')">Stop rotation</button><button onclick="cmd('clear')">Clear scan</button></div><canvas id="view"></canvas><label>Rotate 3D view <input id="yaw" type="range" min="-180" max="180" value="-25"></label><p class="note">Live points are measured distances at estimated motor angles. The sensor scans one horizontal plane; the perspective grid is a visual reference, not a reconstructed 3D room. No return is omitted.</p></section><p class="note">The scanner reverses after roughly one revolution to reduce cable winding. Keep cable slack and stop if the rig binds.</p></main><script>
+const c=document.getElementById('view'),ctx=c.getContext('2d'),yaw=document.getElementById('yaw');let data={a:0,d:0,r:false,p:[]};let drag=false,x0=0;
+c.onpointerdown=e=>{drag=true;x0=e.clientX;c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(drag){yaw.value=Math.max(-180,Math.min(180,+yaw.value+(e.clientX-x0)*.6));x0=e.clientX;draw()}};c.onpointerup=c.onpointercancel=()=>drag=false;yaw.oninput=draw;
+async function cmd(v){try{await fetch('/'+v,{method:'POST'});await update()}catch(e){document.getElementById('status').textContent='OFFLINE'}}
+async function update(){try{const r=await fetch('/data',{cache:'no-store'});if(!r.ok)throw Error();data=await r.json();document.getElementById('status').textContent=data.r?'SCANNING':'CONNECTED / STOPPED';document.getElementById('dist').textContent=data.d?data.d+' cm':'--';document.getElementById('angle').textContent=data.a+'°';document.getElementById('count').textContent=data.p.filter(v=>v>0).length;draw()}catch(e){document.getElementById('status').textContent='OFFLINE / LAST SCAN'}}
+function draw(){const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;let dpr=Math.min(devicePixelRatio||1,2);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const t=+yaw.value*Math.PI/180,cs=Math.cos(t),sn=Math.sin(t),s=Math.min(w,h)/920;function pr(x,y,z=0){let u=x*cs-y*sn,v=x*sn+y*cs;return [w/2+u*s,h*.56+v*s*.56-z*s]}function line(a,b,col,width=1){ctx.strokeStyle=col;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}for(let k=-400;k<=400;k+=50){line(pr(k,-400),pr(k,400),'#203b4b');line(pr(-400,k),pr(400,k),'#203b4b')}for(let r=100;r<=400;r+=100){for(let i=0;i<72;i++){let a=i*Math.PI/36,b=(i+1)*Math.PI/36;line(pr(r*Math.cos(a),r*Math.sin(a)),pr(r*Math.cos(b),r*Math.sin(b)),'#315565')}}let origin=pr(0,0,12);ctx.fillStyle='#f9d57c';ctx.beginPath();ctx.arc(...origin,5,0,Math.PI*2);ctx.fill();let a=data.a*Math.PI/180;line(origin,pr(400*Math.cos(a),400*Math.sin(a),12),'#eab85f',2);data.p.forEach((r,i)=>{if(r<=0)return;let a=(i+.5)*2*Math.PI/data.p.length;let p=pr(r*Math.cos(a),r*Math.sin(a),12);ctx.fillStyle='#67e8f9';ctx.beginPath();ctx.arc(...p,3,0,Math.PI*2);ctx.fill()});ctx.fillStyle='#91a9be';ctx.font='12px system-ui';ctx.fillText('LIVE POINT CLOUD / 0–4 m',12,22);ctx.fillText('Drag to orbit',12,h-12)}window.addEventListener('resize',draw);draw();async function poll(){await update();setTimeout(poll,300)}poll();
+</script></body></html>)HTML";
+
+void releaseMotor(){for(int i=0;i<4;i++)digitalWrite(pins[i],LOW);}
+int readRange(){digitalWrite(trig,LOW);delayMicroseconds(2);digitalWrite(trig,HIGH);delayMicroseconds(10);digitalWrite(trig,LOW);unsigned long us=pulseIn(echo,HIGH,25000);if(!us)return 0;int cm=(int)(us*0.0343f/2);return cm>=2&&cm<=400?cm:0;}
+void setup(){Serial.begin(115200);for(int i=0;i<4;i++)pinMode(pins[i],OUTPUT);releaseMotor();pinMode(trig,OUTPUT);digitalWrite(trig,LOW);pinMode(echo,INPUT);WiFi.mode(WIFI_AP);WiFi.softAP("ECHO-VISION","echo12345");
+server.on("/",HTTP_GET,[]{server.send_P(200,"text/html",PAGE);});
+server.on("/start",HTTP_POST,[]{running=true;server.send(200,"text/plain","OK");});
+server.on("/stop",HTTP_POST,[]{running=false;releaseMotor();server.send(200,"text/plain","OK");});
+server.on("/clear",HTTP_POST,[]{for(int i=0;i<BINS;i++)ranges[i]=0;server.send(200,"text/plain","OK");});
+server.on("/data",HTTP_GET,[]{String out;out.reserve(850);out="{\"a\":";out+=position*360/STEPS;out+=",\"d\":";out+=distanceCm;out+=",\"r\":";out+=(running?"true":"false");out+=",\"p\":[";for(int i=0;i<BINS;i++){if(i)out+=',';out+=ranges[i];}out+="]}";server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);});server.begin();Serial.println(WiFi.softAPIP());}
+void loop(){server.handleClient();if(running&&micros()-lastStep>=4000){lastStep=micros();if(position>=STEPS)direction=-1;else if(position<=0)direction=1;phase=(phase+direction+8)%8;for(int i=0;i<4;i++)digitalWrite(pins[i],seq[phase][i]);position+=direction;}
+if(millis()-lastSample>=65){lastSample=millis();distanceCm=readRange();if(running){int idx=(position%STEPS)*BINS/STEPS;if(distanceCm>0)ranges[idx]=distanceCm;else ranges[idx]=0;}}
+}

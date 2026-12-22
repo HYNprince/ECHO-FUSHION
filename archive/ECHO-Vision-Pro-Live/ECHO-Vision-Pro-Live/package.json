@@ -1,0 +1,1 @@
+{"name":"echo-vision-pro-live","version":"1.0.0","private":true,"type":"module","scripts":{"start":"node server.mjs"},"dependencies":{"three":"0.169.0"}}
